@@ -93,6 +93,11 @@ class Service:
                     ErrorCode.IDEMPOTENCY_CONFLICT,
                     "This idempotency key was already used with different arguments",
                 )
+            if not stored.response:
+                raise SpoolError(
+                    ErrorCode.NOT_FOUND,
+                    "What this idempotency key created has been deleted",
+                )
             return model.model_validate_json(stored.response), True
         result = action()
         if should_store(result):

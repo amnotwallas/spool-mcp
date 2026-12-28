@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import datetime
 from enum import Enum
 from typing import Any
@@ -76,3 +76,9 @@ def task(row: sqlite3.Row) -> TaskRecord:
 
 def marks(values: Sequence[Any]) -> str:
     return ",".join("?" * len(values))
+
+
+def batches(values: Sequence[str], size: int = 500) -> Iterator[Sequence[str]]:
+    """Split a list so that one statement stays within SQLite's parameter limit."""
+    for start in range(0, len(values), size):
+        yield values[start : start + size]

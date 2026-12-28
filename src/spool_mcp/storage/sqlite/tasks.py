@@ -145,3 +145,19 @@ class TaskQueries(Queries):
             TaskEvent.model_validate({**dict(row), "at": from_text(row["at"])})
             for row in reversed(rows)
         ]
+
+    def expired_task_ids(self, before: datetime) -> list[str]:
+        active = [status.value for status in ACTIVE_STATUSES]
+        rows = self._all(
+            f"SELECT id FROM tasks WHERE status NOT IN ({marks(active)}) AND finished_at < ?",
+            *active,
+            to_text(before),
+        )
+        return [row["id"] for row in rows]
+
+    def delete_task(self, task_id: str) -> None:
+        self._db.execute(
+            "UPDATE tasks SET parent_task_id = NULL WHERE parent_task_id = ?", (task_id,)
+        )
+        self._db.execute("DELETE FROM task_events WHERE task_id = ?", (task_id,))
+        self._db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))

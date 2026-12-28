@@ -1,11 +1,13 @@
 """Idempotency records, audit, pruning and metrics."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
 from spool_mcp.clock import from_text, to_text
 from spool_mcp.models import AuditEntry
 from spool_mcp.storage.records import IdempotencyRecord
+from spool_mcp.storage.sqlite.codec import batches, marks
 from spool_mcp.storage.sqlite.queries import Queries
 
 
@@ -38,6 +40,16 @@ class OperationQueries(Queries):
                 "created_at": record.created_at,
             },
         )
+
+    def forget_responses(self, item_ids: Sequence[str]) -> None:
+        for batch in batches(item_ids):
+            # A response is a message, a task or a claim result wrapping a task.
+            self._db.execute(
+                "UPDATE idempotency SET response = '' WHERE CASE WHEN response = '' THEN 0 ELSE "
+                f"json_extract(response, '$.id') IN ({marks(batch)}) "
+                f"OR json_extract(response, '$.task.id') IN ({marks(batch)}) END",
+                [*batch, *batch],
+            )
 
     def add_audit(self, entry: AuditEntry) -> None:
         self._insert("audit", entry.model_dump())

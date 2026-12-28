@@ -54,6 +54,9 @@ class Settings(BaseModel):
     duplicate_window_seconds: int = Field(default=60, ge=0)
     idempotency_retention_hours: int = Field(default=168, ge=1)
     audit_retention_days: int = Field(default=30, ge=1)
+    # 0 keeps content until an administrator deletes it.
+    message_retention_days: int = Field(default=0, ge=0)
+    task_retention_days: int = Field(default=0, ge=0)
     max_request_bytes: int = Field(default=262_144, ge=16_384)
 
     @property

@@ -1,12 +1,13 @@
 """Messages."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
 from spool_mcp.clock import to_text
 from spool_mcp.storage.base import Box
 from spool_mcp.storage.records import MessageRecord
-from spool_mcp.storage.sqlite.codec import message
+from spool_mcp.storage.sqlite.codec import batches, marks, message
 from spool_mcp.storage.sqlite.queries import Queries
 
 
@@ -101,3 +102,19 @@ class MessageQueries(Queries):
             limit,
         )
         return [row["id"] for row in rows]
+
+    def message_ids_about(self, task_id: str) -> list[str]:
+        return [r["id"] for r in self._all("SELECT id FROM messages WHERE task_id = ?", task_id)]
+
+    def expired_message_ids(self, before: datetime) -> list[str]:
+        rows = self._all("SELECT id FROM messages WHERE created_at < ?", to_text(before))
+        return [row["id"] for row in rows]
+
+    def delete_messages(self, message_ids: Sequence[str]) -> None:
+        ids = [(message_id,) for message_id in message_ids]
+        # Replies outlive the message they answer.
+        for batch in batches(message_ids):
+            self._db.execute(
+                f"UPDATE messages SET reply_to = NULL WHERE reply_to IN ({marks(batch)})", batch
+            )
+        self._db.executemany("DELETE FROM messages WHERE id = ?", ids)

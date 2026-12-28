@@ -28,6 +28,8 @@ class SQLiteStore:
         connection.execute("PRAGMA foreign_keys = ON")
         # FULL keeps acknowledged writes across power loss, not only process crashes.
         connection.execute("PRAGMA synchronous = FULL")
+        # Overwrite freed space, so deleted content does not linger in the file.
+        connection.execute("PRAGMA secure_delete = ON")
         return connection
 
     def _initialise(self) -> None:
@@ -59,6 +61,17 @@ class SQLiteStore:
                 connection.execute("ROLLBACK")
                 raise
             connection.execute("COMMIT")
+        finally:
+            connection.close()
+
+    def compact(self) -> None:
+        """Empty the write-ahead log, which still holds earlier versions of deleted pages.
+
+        Best effort: a concurrent reader can delay it until a later checkpoint.
+        """
+        connection = self._connect()
+        try:
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             connection.close()
 

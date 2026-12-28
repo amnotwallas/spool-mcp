@@ -76,12 +76,12 @@ class Gateway:
     def __init__(self, spool: Spool, limiter: RateLimiter) -> None:
         self.spool = spool
         self.limiter = limiter
-        self._next_prune = 0.0
+        self._next_retention = 0.0
 
-    def _prune_hourly(self) -> None:
-        if time.monotonic() >= self._next_prune:
-            self._next_prune = time.monotonic() + 3600
-            self.spool.registry.prune()
+    def _retain_hourly(self) -> None:
+        if time.monotonic() >= self._next_retention:
+            self._next_retention = time.monotonic() + 3600
+            self.spool.retention.apply()
 
     def call(
         self, action: str, scope: str | None, operation: Callable[[str], BaseModel]
@@ -99,7 +99,7 @@ class Gateway:
                     ErrorCode.FORBIDDEN, f"Missing scope {scope}", required_scope=scope
                 )
             self.spool.registry.touch(actor)
-            self._prune_hourly()
+            self._retain_hourly()
             outcome = operation(actor)
             logger.info("tool=%s agent=%s outcome=ok", action, actor)
             return _result(outcome.model_dump(mode="json"))

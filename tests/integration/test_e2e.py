@@ -179,6 +179,21 @@ async def test_whoami_reports_the_credential_and_nothing_secret(
     assert not any(token in str(identities) for token in tokens.values())
 
 
+async def test_an_administrator_deletes_content_while_the_server_runs(
+    server: Server, tokens: dict[str, str]
+) -> None:
+    send = {"recipient_id": "bit", "body": "synthetic", "idempotency_key": "once"}
+    async with server.client(tokens["byte"]) as byte:
+        message = await call(byte, "send_message", **send)
+        assert server.cli("delete", "message", message["id"]) == (
+            "deleted 1 message(s) and 0 task(s)"
+        )
+        assert await error_code(byte, "send_message", **send) == "not_found"
+    async with server.client(tokens["bit"]) as bit:
+        assert (await call(bit, "get_inbox"))["messages"] == []
+    assert server.cli("purge") == "deleted 0 message(s) and 0 task(s)"
+
+
 async def test_older_protocol_clients_are_served(server: Server, tokens: dict[str, str]) -> None:
     async with server.client(tokens["byte"], mode="legacy") as byte:
         assert byte.initialize_result is not None

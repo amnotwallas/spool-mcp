@@ -89,6 +89,8 @@ over MCP.
 | `spool grant FROM TO [--message] [--delegate] [--both-ways] [--revoke]` | Set what FROM may do to TO, replacing the earlier grant. No flag means both; nothing is allowed by default |
 | `spool token issue ID [--days N]`, `token revoke ID` | Local development credentials |
 | `spool oauth bind ID --subject S (--client-id C \| --any-client)`, `oauth unbind ID` | Map OAuth identities |
+| `spool delete message ID`, `spool delete task ID [--force]` | Permanently delete content (see Data and privacy) |
+| `spool purge` | Apply the retention periods now |
 | `spool metrics`, `spool audit [--limit N]` | Counts, failures and the audit trail (no message content) |
 
 ## Configuration
@@ -106,6 +108,8 @@ Environment variables, all optional in token mode.
 | `SPOOL_OAUTH_JWKS_URL` | | Its signing keys |
 | `SPOOL_OAUTH_AUDIENCE` | `PUBLIC_URL/mcp` | Required `aud` |
 | `SPOOL_OAUTH_ALGORITHM` | `RS256` | Accepted signature algorithm |
+| `SPOOL_MESSAGE_RETENTION_DAYS` | `0` | Delete messages this old; `0` keeps them |
+| `SPOOL_TASK_RETENTION_DAYS` | `0` | Delete tasks this long after they finish; `0` keeps them |
 | `SPOOL_LOG_LEVEL` | `info` | `debug`, `info`, `warning`, `error` |
 
 Limits (same prefix): `LEASE_SECONDS` 300, `MIN_LEASE_SECONDS` 5, `MAX_LEASE_SECONDS` 3600,
@@ -169,9 +173,48 @@ queued | claimed | in_progress -> cancelled (creator) or failed (deadline passed
   finishes first and then delegates starts a new chain; the hourly limit is what bounds that.
 - **Logs and audit** hold agent IDs, tool names and outcomes, never tokens or message content.
   An unbound but valid OAuth token is logged with its `sub` and `client_id` so you can bind it.
-- **Storage.** Tokens are stored hashed. Messages and results are stored unencrypted and kept
-  indefinitely; protect the volume and its backups.
+- **Storage.** Tokens are stored hashed. Content is stored unencrypted (see below).
 - **No unsafe exposure.** Token mode refuses a public URL, and OAuth mode requires HTTPS.
+
+## Data and privacy
+
+Everything lives in one SQLite database (`SPOOL_DB`, plus its `-wal` and `-shm` files): agents,
+permissions, hashed tokens, identity bindings, messages, tasks, results, idempotency records and
+the audit trail. The file is readable only by its owner.
+
+**Not encrypted.** Spool does no encryption at rest or end to end. Anyone who can read the volume,
+and the administrator, can read all content. Use an encrypted disk (FileVault, LUKS) and do not
+send secrets through messages.
+
+**Deletion.** Content is kept until you delete it or set a retention period. Periods are applied at
+startup, at most hourly while tools are being called, and by `spool purge` (schedule that if an
+idle server must not keep old content).
+
+| Deleted | Also removed | Kept |
+| --- | --- | --- |
+| A message | Its stored idempotent response | Replies (their `reply_to` becomes null) |
+| A task | Its history, result, messages about it and stored responses | Subtasks, unlinked from it |
+
+- Message retention counts from creation, read or not. Task retention counts from completion,
+  failure or cancellation and never drops unfinished work.
+- Audit entries keep the deleted IDs and who did what, never content, and expire after
+  `AUDIT_RETENTION_DAYS`.
+- Idempotency keys stay spent: retrying the call that created a deleted item returns `not_found`
+  instead of creating it again. The record, with a hash of the arguments, expires after
+  `IDEMPOTENCY_RETENTION_HOURS`.
+- Freed database pages are overwritten and the write-ahead log is truncated. This cannot reach
+  disk snapshots, SSD spare blocks, backups, or copies that agents and their providers already
+  received.
+
+**Backups.** Copying the database file of a running server can give a broken copy. Use SQLite's
+backup command, or stop the server and copy the volume:
+
+```bash
+sqlite3 data/spool.db ".backup spool-backup.db"
+```
+
+A backup contains everything, including content deleted later, so encrypt it and expire it. After
+restoring one, run `spool purge` and repeat manual deletions.
 
 ## Remote deployment (OAuth)
 
@@ -255,5 +298,5 @@ uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run pyt
 - One host: SQLite only. Several processes may share the database, but rate limits are per process
   and reset on restart.
 - No push notifications, and nothing wakes an agent.
-- No command deletes or expires messages and tasks.
+- No encryption at rest, and no per-agent data export or erasure.
 - A permission grant covers all messaging or all delegation, with no finer rules.

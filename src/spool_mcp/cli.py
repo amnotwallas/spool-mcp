@@ -14,6 +14,7 @@ from spool_mcp.config import Settings
 from spool_mcp.errors import SpoolError
 from spool_mcp.models import SCOPES
 from spool_mcp.services import Spool
+from spool_mcp.services.retention import Deleted
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -66,6 +67,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     oauth.add_parser("unbind").add_argument("agent_id")
 
+    delete = commands.add_parser("delete", help="permanently delete content").add_subparsers(
+        dest="action", required=True
+    )
+    delete.add_parser("message").add_argument("item_id")
+    task = delete.add_parser("task", help="also deletes the messages about it")
+    task.add_argument("item_id")
+    task.add_argument("--force", action="store_true", help="even if it is not finished")
+    commands.add_parser("purge", help="apply the retention periods now")
+
     commands.add_parser("metrics", help="operational counters")
     audit = commands.add_parser("audit", help="recent audit entries (never message content)")
     audit.add_argument("--limit", type=int, default=50)
@@ -81,7 +91,7 @@ def _serve(spool: Spool) -> None:
     settings = spool.settings
     # Again: importing FastMCP installs its own log handlers.
     _configure_logging(settings.log_level)
-    spool.registry.prune()
+    spool.retention.apply()
     logging.getLogger("spool_mcp").info(
         "serving %s (auth=%s)", settings.resource_url, settings.auth_mode
     )
@@ -94,6 +104,10 @@ def _serve(spool: Spool) -> None:
         # Forwarded headers are not trusted: the public URL comes from configuration.
         proxy_headers=False,
     )
+
+
+def _report(deleted: Deleted) -> None:
+    print(f"deleted {deleted.messages} message(s) and {deleted.tasks} task(s)")
 
 
 def _admin(spool: Spool, args: argparse.Namespace) -> None:
@@ -141,6 +155,12 @@ def _admin(spool: Spool, args: argparse.Namespace) -> None:
             print(f"bound to {args.agent_id}")
         case "oauth", "unbind":
             print(f"removed {registry.unbind_identities(args.agent_id)} binding(s)")
+        case "delete", "message":
+            _report(spool.retention.delete_message(args.item_id))
+        case "delete", "task":
+            _report(spool.retention.delete_task(args.item_id, force=args.force))
+        case "purge", _:
+            _report(spool.retention.apply())
         case "metrics", _:
             spool.tasks.sweep()
             print(json.dumps(registry.metrics(), indent=2))

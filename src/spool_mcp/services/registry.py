@@ -242,14 +242,6 @@ class RegistryService(Service):
         with self.store.transaction() as tx:
             return tx.list_audit(limit)
 
-    def prune(self) -> None:
-        now = self.clock()
-        with self.store.transaction(write=True) as tx:
-            tx.prune(
-                idempotency_before=now - timedelta(hours=self.settings.idempotency_retention_hours),
-                audit_before=now - timedelta(days=self.settings.audit_retention_days),
-            )
-
     def _require(self, agent: Agent | None, agent_id: str) -> None:
         if agent is None:
             raise SpoolError(ErrorCode.NOT_FOUND, f"No agent named {agent_id}")
