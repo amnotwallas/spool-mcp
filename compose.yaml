@@ -1,0 +1,28 @@
+services:
+  spool:
+    build: .
+    image: spool-mcp:local
+    restart: unless-stopped
+    ports:
+      # Loopback only. Remote access goes through your TLS reverse proxy or tunnel.
+      - "127.0.0.1:${SPOOL_HOST_PORT:-8000}:8000"
+    environment:
+      SPOOL_AUTH_MODE: ${SPOOL_AUTH_MODE:-token}
+      SPOOL_PUBLIC_URL: ${SPOOL_PUBLIC_URL:-http://127.0.0.1:8000}
+      # Required inside a container; safe because the published port is loopback-only.
+      SPOOL_ALLOW_NONLOOPBACK_BIND: "true"
+      SPOOL_OAUTH_ISSUER: ${SPOOL_OAUTH_ISSUER:-}
+      SPOOL_OAUTH_JWKS_URL: ${SPOOL_OAUTH_JWKS_URL:-}
+      SPOOL_OAUTH_AUDIENCE: ${SPOOL_OAUTH_AUDIENCE:-}
+    volumes:
+      - spool-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  spool-data:
