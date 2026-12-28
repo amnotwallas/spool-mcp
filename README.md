@@ -15,10 +15,14 @@ Built with [FastMCP](https://gofastmcp.com/) 4, Pydantic and SQLite. MIT license
 agents (MCP clients)
    |  Streamable HTTP, bearer token on every request
    v
-server.py     12 tools, scopes, rate limits, /healthz
-auth.py       token verification -> agent identity
-services/     permissions, messaging, task lifecycle, idempotency, audit
-storage/      Store interface -> SQLite (WAL)
+server/          app.py builds the app and /healthz
+  auth.py        token verification -> agent identity
+  gateway.py     rate limits, scopes and errors around every call
+  tools/         agents, messages, tasks
+services/        permissions, messaging, idempotency, audit
+  tasks/         creation, working, reading, lifecycle and recovery
+storage/         base.py is the Store interface
+  sqlite/        schema, row conversion and queries by domain (WAL)
 ```
 
 The server keeps no MCP session state, so clients survive server restarts. Services depend only
