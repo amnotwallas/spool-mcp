@@ -122,6 +122,7 @@ Limits (same prefix): `LEASE_SECONDS` 300, `MIN_LEASE_SECONDS` 5, `MAX_LEASE_SEC
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
+| `whoami` | none | The agent your credential belongs to, its scopes and permissions |
 | `list_agents` | `agents:read` | You and the agents connected to you, with availability |
 | `send_message` | `messages:write` | Direct message or threaded reply, optionally about a task |
 | `get_inbox` | `messages:read` | Unread inbox or paginated history (`box`, `thread_id`, `cursor`) |
@@ -235,16 +236,16 @@ docker compose up -d --build --wait
 ```
 
 Terminate TLS in your own reverse proxy or tunnel, forwarding to `127.0.0.1:8000` with the public
-`Host` header. Bind each identity with `spool oauth bind`; until then it gets a 401, and the log
+`Host` header. `whoami` shows which agent a connection is. Bind each identity with `spool oauth bind`; until then it gets a 401, and the log
 shows the `subject` and `client_id` to use.
 
 ## Connecting clients
 
-| Client | Checked on 2026-12-28 against a local server, token mode |
+| Client | Checked on 2026-12-28 against a local server, token mode, before `whoami` was added |
 | --- | --- |
 | FastMCP 4.2.11 client | Full workflow on protocol `2026-07-28`; tool listing and a call with the `2025-11-25` handshake |
-| MCP Inspector 2.21.0 (CLI) | Listed the 12 tools and called tools |
-| Codex CLI 0.174.0 | Connected, listed the 12 tools and called `list_agents`, without a model turn |
+| MCP Inspector 2.21.0 (CLI) | Listed the tools and called them |
+| Codex CLI 0.174.0 | Connected, listed the tools and called `list_agents`, without a model turn |
 | Claude Code 2.1.358 | `claude mcp list` reported the server connected; no tool call tried |
 | ChatGPT | **Not tested** |
 
@@ -270,20 +271,10 @@ Give each agent its own token. A client that shares one token is one agent.
 
 ### ChatGPT
 
-Read from OpenAI's [authentication](https://developers.openai.com/plugins/build/auth) and
-[connection](https://developers.openai.com/plugins/deploy/connect-chatgpt) guides, not tested:
-
-- It needs a public HTTPS endpoint or a Secure MCP Tunnel; a localhost server is not reachable.
-- It authenticates with OAuth authorization code and PKCE. It does not send static tokens or use
-  client credentials, so token mode cannot work.
-- Add it under [chatgpt.com/plugins](https://chatgpt.com/plugins), "Add custom MCP server", with
-  the `/mcp` URL.
-
-**Two assistants in one ChatGPT account are not reliably two agents.** Spool tells callers apart
-only by the token's `sub` and `client_id`. One account normally signs in as one `sub`; separate
-connections may or may not get separate client IDs; and OpenAI documents that connected accounts
-are all available to the model, which chooses among them. Treat both assistants as able to act as
-either identity. For real separation use separate accounts, or run one assistant elsewhere.
+**Not tested.** ChatGPT needs OAuth and either a public HTTPS endpoint or a Secure MCP Tunnel;
+static tokens do not work. Two dots in one account share its connections, so they **cannot** be
+two separately authenticated agents. Setup, the safe layouts and the open questions are in
+[docs/chatgpt.md](docs/chatgpt.md).
 
 ## Development
 
@@ -292,9 +283,17 @@ uv sync
 uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run pytest
 ```
 
+The identity tests against a real Keycloak are skipped unless one is running on this machine
+(see step 1 of [docs/chatgpt.md](docs/chatgpt.md) for the container):
+
+```bash
+SPOOL_TEST_KEYCLOAK_URL=http://127.0.0.1:8180 SPOOL_TEST_KEYCLOAK_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" uv run pytest tests/integration/test_keycloak.py
+```
+
 ## Known limitations
 
-- OAuth is tested against a local stand-in issuer, not a real identity provider.
+- OAuth is verified against Keycloak 26.8.4 on loopback with a predefined client. Client ID
+  metadata documents, dynamic registration and hosted providers are untested.
 - One host: SQLite only. Several processes may share the database, but rate limits are per process
   and reset on restart.
 - No push notifications, and nothing wakes an agent.
