@@ -175,12 +175,16 @@ class RegistryService(Service):
     ) -> None:
         with self.store.transaction(write=True) as tx:
             self._require(tx.get_agent(agent_id), agent_id)
-            existing = tx.agent_for_identity(issuer, subject, client_id)
-            if existing is not None and existing != agent_id:
-                raise SpoolError(
-                    ErrorCode.INVALID_STATE, f"This identity already resolves to {existing}"
-                )
-            if existing is None:
+            existing = tx.bindings_for_subject(issuer, subject)
+            if (client_id, agent_id) not in existing:
+                # One subject has either one any-client binding or per-client bindings,
+                # so a token can never match two agents.
+                for bound_client, bound_agent in existing:
+                    if client_id is None or bound_client is None or bound_client == client_id:
+                        raise SpoolError(
+                            ErrorCode.INVALID_STATE,
+                            f"This conflicts with a binding of {bound_agent}; unbind it first",
+                        )
                 tx.bind_identity(issuer, subject, client_id, agent_id, self.clock())
             self.audit(tx, None, "bind_identity", agent_id)
 

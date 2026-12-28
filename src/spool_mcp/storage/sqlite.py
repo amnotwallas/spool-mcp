@@ -293,11 +293,18 @@ class SQLiteTransaction:
             },
         )
 
+    def bindings_for_subject(self, issuer: str, subject: str) -> list[tuple[str | None, str]]:
+        rows = self._all(
+            "SELECT client_id, agent_id FROM identities WHERE issuer = ? AND subject = ?",
+            issuer,
+            subject,
+        )
+        return [(row["client_id"] or None, row["agent_id"]) for row in rows]
+
     def agent_for_identity(self, issuer: str, subject: str, client_id: str | None) -> str | None:
-        # An exact client binding wins over an any-client binding.
         result: str | None = self._scalar(
             "SELECT agent_id FROM identities WHERE issuer = ? AND subject = ? "
-            "AND client_id IN (?, '') ORDER BY client_id = '' LIMIT 1",
+            "AND client_id IN (?, '')",
             issuer,
             subject,
             client_id or "",

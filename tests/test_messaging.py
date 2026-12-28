@@ -101,3 +101,15 @@ def test_ping_pong_loops_are_bounded(make_spool: Callable[..., Spool], clock: Fa
     refused(ErrorCode.LIMIT_EXCEEDED, lambda: send(spool, body="over the hourly limit"))
     clock.advance(hours=1, seconds=1)
     send(spool, body="an hour later")
+
+
+def test_identity_bindings_never_overlap(spool: Spool) -> None:
+    bind = spool.registry.bind_identity
+    bind("byte", "https://id", "user", "client-a")
+    bind("byte", "https://id", "user", "client-a")
+    bind("bit", "https://id", "user", "client-b")
+
+    refused(ErrorCode.INVALID_STATE, lambda: bind("eve", "https://id", "user", "client-a"))
+    refused(ErrorCode.INVALID_STATE, lambda: bind("eve", "https://id", "user", None))
+    bind("eve", "https://id", "other", None)
+    refused(ErrorCode.INVALID_STATE, lambda: bind("bit", "https://id", "other", "client-c"))
