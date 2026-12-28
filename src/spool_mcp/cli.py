@@ -7,14 +7,12 @@ import sys
 import time
 from datetime import timedelta
 
-import uvicorn
 from pydantic import ValidationError
 
 from spool_mcp.clock import to_text
 from spool_mcp.config import Settings
 from spool_mcp.errors import SpoolError
 from spool_mcp.models import SCOPES
-from spool_mcp.server import build_app
 from spool_mcp.services import Spool
 
 
@@ -75,6 +73,11 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _serve(spool: Spool) -> None:
+    # Imported here so that administration commands start quickly.
+    import uvicorn
+
+    from spool_mcp.server import build_app
+
     settings = spool.settings
     spool.registry.prune()
     logging.getLogger("spool_mcp").info(
