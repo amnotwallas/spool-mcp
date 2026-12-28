@@ -41,5 +41,6 @@ plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests", "examples"]
 addopts = "-q"
 filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
