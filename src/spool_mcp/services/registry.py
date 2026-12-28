@@ -1,7 +1,7 @@
 """Agent registry, credentials and permissions.
 
-Only `list_agents`, `authenticate_*` and `touch` are reachable over MCP. Everything else is
-administration, performed with the CLI by whoever controls the database file.
+Only `list_agents`, `whoami`, `authenticate_*` and `touch` are reachable over MCP. Everything
+else is administration, performed with the CLI by whoever controls the database file.
 """
 
 import hashlib
@@ -11,7 +11,16 @@ from datetime import timedelta
 from typing import Any
 
 from spool_mcp.errors import ErrorCode, SpoolError
-from spool_mcp.models import SCOPES, Agent, AgentInfo, AgentList, AuditEntry, Permission
+from spool_mcp.models import (
+    SCOPES,
+    Agent,
+    AgentInfo,
+    AgentList,
+    AuditEntry,
+    Identity,
+    PeerAccess,
+    Permission,
+)
 from spool_mcp.services.support import Service
 
 AGENT_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -61,6 +70,37 @@ class RegistryService(Service):
                     )
                 )
         return AgentList(agents=agents)
+
+    def whoami(self, actor: str, scopes: list[str]) -> Identity:
+        with self.store.transaction() as tx:
+            me = tx.get_agent(actor)
+            self._require(me, actor)
+            assert me is not None
+            permissions = tx.permissions_involving(actor)
+            outgoing = {p.to_agent: p for p in permissions if p.from_agent == actor}
+            incoming = {p.from_agent: p for p in permissions if p.to_agent == actor}
+            peers = []
+            for agent in tx.list_agents():
+                sent, received = outgoing.get(agent.id), incoming.get(agent.id)
+                if not agent.enabled or not (sent or received):
+                    continue
+                peers.append(
+                    PeerAccess(
+                        agent_id=agent.id,
+                        you_may_message=bool(sent and sent.can_message),
+                        you_may_delegate=bool(sent and sent.can_delegate),
+                        may_message_you=bool(received and received.can_message),
+                        may_delegate_to_you=bool(received and received.can_delegate),
+                    )
+                )
+        return Identity(
+            id=me.id,
+            name=me.display_name,
+            capabilities=me.capabilities,
+            scopes=sorted(scopes),
+            accepting_work=me.accepting_work,
+            peers=peers,
+        )
 
     def authenticate_token(self, token: str) -> Agent | None:
         with self.store.transaction() as tx:

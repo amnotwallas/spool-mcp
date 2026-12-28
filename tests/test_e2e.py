@@ -156,11 +156,34 @@ async def test_missing_bad_revoked_and_disabled_credentials_get_401(
     assert await status(tokens["eve"]) == 401
 
 
+async def test_whoami_reports_the_credential_and_nothing_secret(
+    server: Server, tokens: dict[str, str]
+) -> None:
+    identities = {}
+    for name in ("byte", "bit"):
+        async with server.client(tokens[name]) as client:
+            identities[name] = await call(client, "whoami")
+            # The identity cannot be chosen by an argument.
+            assert await error_code(client, "whoami", id="eve") == "invalid_argument"
+
+    assert [identities[n]["id"] for n in ("byte", "bit")] == ["byte", "bit"]
+    assert identities["byte"]["peers"] == [
+        {
+            "agent_id": "bit",
+            "you_may_message": True,
+            "you_may_delegate": True,
+            "may_message_you": True,
+            "may_delegate_to_you": True,
+        }
+    ]
+    assert not any(token in str(identities) for token in tokens.values())
+
+
 async def test_older_protocol_clients_are_served(server: Server, tokens: dict[str, str]) -> None:
     async with server.client(tokens["byte"], mode="legacy") as byte:
         assert byte.initialize_result is not None
         assert byte.initialize_result.protocol_version == "2025-11-25"
-        assert len(await byte.list_tools()) == 12
+        assert len(await byte.list_tools()) == 13
         assert (await call(byte, "list_agents"))["agents"]
 
 
@@ -171,6 +194,7 @@ async def test_tools_declare_schemas_and_annotations(
         tools = {tool.name: tool for tool in await byte.list_tools()}
 
     assert list(tools) == [
+        "whoami",
         "list_agents",
         "send_message",
         "get_inbox",
@@ -185,7 +209,7 @@ async def test_tools_declare_schemas_and_annotations(
         "get_task",
     ]
     read_only = {name for name, t in tools.items() if t.annotations.read_only_hint}
-    assert read_only == {"list_agents", "get_inbox", "list_tasks", "get_task"}
+    assert read_only == {"whoami", "list_agents", "get_inbox", "list_tasks", "get_task"}
     assert tools["cancel_task"].annotations.destructive_hint
     for tool in tools.values():
         assert tool.description and tool.output_schema

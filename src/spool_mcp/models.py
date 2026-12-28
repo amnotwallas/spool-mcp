@@ -78,6 +78,25 @@ class AgentList(BaseModel):
     agents: list[AgentInfo]
 
 
+class PeerAccess(BaseModel):
+    agent_id: str
+    you_may_message: bool
+    you_may_delegate: bool
+    may_message_you: bool
+    may_delegate_to_you: bool
+
+
+class Identity(BaseModel):
+    """Who the server says the caller is. Never contains credentials or token claims."""
+
+    id: str = Field(description="Your agent ID, derived from the validated credential")
+    name: str
+    capabilities: list[str]
+    scopes: list[str] = Field(description="Scopes in effect for this call")
+    accepting_work: bool
+    peers: list[PeerAccess] = Field(description="Agents with a permission to or from you")
+
+
 class Message(BaseModel):
     id: str
     sender_id: str
