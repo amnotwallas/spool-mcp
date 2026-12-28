@@ -79,6 +79,8 @@ def _serve(spool: Spool) -> None:
     from spool_mcp.server import build_app
 
     settings = spool.settings
+    # Again: importing FastMCP installs its own log handlers.
+    _configure_logging(settings.log_level)
     spool.registry.prune()
     logging.getLogger("spool_mcp").info(
         "serving %s (auth=%s)", settings.resource_url, settings.auth_mode

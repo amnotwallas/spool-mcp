@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -130,6 +131,8 @@ async def test_identity_comes_only_from_the_credential(
         assert await error_code(eve, "send_message", recipient_id="bit", body="x") == "forbidden"
 
     log = server.log.read_text()
+    # One log format with UTC timestamps, including the libraries' records.
+    assert all(re.match(r"\d{4}-\d\d-\d\d [\d:,]+Z ", line) for line in log.splitlines()), log
     assert "secret-plan" not in log and "secret-note" not in log
     assert all(token not in log for token in tokens.values())
 

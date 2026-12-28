@@ -11,7 +11,7 @@ import logging
 from anyio import to_thread
 from fastmcp.server.auth import AccessToken, AuthProvider, RemoteAuthProvider, TokenVerifier
 from fastmcp.server.auth.providers.jwt import JWTVerifier
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, ConfigDict, TypeAdapter
 
 from spool_mcp.config import Settings
 from spool_mcp.models import SCOPES, Agent
@@ -21,6 +21,9 @@ from spool_mcp.services import Spool
 AGENT_CLAIM = "spool_agent_id"
 
 logger = logging.getLogger("spool_mcp.auth")
+
+# Clients compare issuer identifiers as exact strings, so parsing must not add a slash.
+_ISSUER_URL = TypeAdapter(AnyHttpUrl, config=ConfigDict(url_preserve_empty_path=True))
 
 
 class OpaqueTokenVerifier(TokenVerifier):
@@ -91,7 +94,7 @@ def build_auth(spool: Spool) -> AuthProvider:
     assert settings.oauth_issuer
     return RemoteAuthProvider(
         token_verifier=AgentJWTVerifier(spool),
-        authorization_servers=[AnyHttpUrl(settings.oauth_issuer)],
+        authorization_servers=[_ISSUER_URL.validate_python(settings.oauth_issuer)],
         base_url=settings.base_url,
         scopes_supported=list(SCOPES),
         challenge_scopes=list(SCOPES),
