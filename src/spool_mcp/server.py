@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any
@@ -81,47 +82,69 @@ def _result(payload: dict[str, Any], *, is_error: bool = False) -> ToolResult:
     )
 
 
-class _ArgumentErrors(Middleware):
-    """Report schema violations with the same error shape as every other failure."""
+def _current_agent() -> str | None:
+    token = get_access_token()
+    return None if token is None else token.claims.get(AGENT_CLAIM)
+
+
+class _Guard(Middleware):
+    """Rate limit every call, including malformed ones, and report schema violations with
+    the same error shape as every other failure."""
+
+    def __init__(self, limiter: RateLimiter) -> None:
+        self.limiter = limiter
 
     async def on_call_tool(
         self,
         context: MiddlewareContext[CallToolRequestParams],
         call_next: CallNext[CallToolRequestParams, ToolResult],
     ) -> ToolResult:
+        if actor := _current_agent():
+            try:
+                self.limiter.check(actor, "request")
+            except SpoolError as error:
+                return _result(error.payload(), is_error=True)
         try:
             return await call_next(context)
         except (ArgumentError, PydanticValidationError) as exc:
             cause = exc if isinstance(exc, PydanticValidationError) else exc.__cause__
             problems = []
             if isinstance(cause, PydanticValidationError):
-                for error in cause.errors(include_url=False, include_input=False)[:10]:
-                    field = ".".join(str(part) for part in error["loc"])
-                    problems.append({"field": field, "problem": error["msg"]})
-            error_ = SpoolError(ErrorCode.INVALID_ARGUMENT, "Invalid arguments", problems=problems)
-            return _result(error_.payload(), is_error=True)
+                for detail in cause.errors(include_url=False, include_input=False)[:10]:
+                    field = ".".join(str(part) for part in detail["loc"])
+                    problems.append({"field": field, "problem": detail["msg"]})
+            invalid = SpoolError(ErrorCode.INVALID_ARGUMENT, "Invalid arguments", problems=problems)
+            return _result(invalid.payload(), is_error=True)
 
 
 class _Gateway:
-    """Authentication, scope, rate limit and error mapping around every tool."""
+    """Authentication, scope, write limit and error mapping around every tool."""
 
-    def __init__(self, spool: Spool) -> None:
+    def __init__(self, spool: Spool, limiter: RateLimiter) -> None:
         self.spool = spool
-        self.limiter = RateLimiter(spool.settings)
+        self.limiter = limiter
+        self._next_prune = 0.0
+
+    def _prune_hourly(self) -> None:
+        if time.monotonic() >= self._next_prune:
+            self._next_prune = time.monotonic() + 3600
+            self.spool.registry.prune()
 
     def call(self, action: str, scope: str, operation: Callable[[str], BaseModel]) -> ToolResult:
         actor: str | None = None
         try:
             token = get_access_token()
-            actor = None if token is None else token.claims.get(AGENT_CLAIM)
+            actor = _current_agent()
             if token is None or actor is None:
                 raise SpoolError(ErrorCode.UNAUTHENTICATED, "Authentication required")
-            self.limiter.check(actor, write=scope.endswith(":write"))
+            if scope.endswith(":write"):
+                self.limiter.check(actor, "write")
             if scope not in token.scopes:
                 raise SpoolError(
                     ErrorCode.FORBIDDEN, f"Missing scope {scope}", required_scope=scope
                 )
             self.spool.registry.touch(actor)
+            self._prune_hourly()
             outcome = operation(actor)
             logger.info("tool=%s agent=%s outcome=ok", action, actor)
             return _result(outcome.model_dump(mode="json"))
@@ -139,15 +162,16 @@ class _Gateway:
 
 def build_server(spool: Spool) -> FastMCP:
     settings = spool.settings
+    limiter = RateLimiter(settings)
     server: FastMCP = FastMCP(
         "Spool",
         instructions=INSTRUCTIONS,
         version=__version__,
         auth=build_auth(spool),
-        middleware=[_ArgumentErrors()],
+        middleware=[_Guard(limiter)],
         mask_error_details=True,
     )
-    gateway = _Gateway(spool)
+    gateway = _Gateway(spool, limiter)
 
     def tool(
         output: type[BaseModel],

@@ -251,3 +251,49 @@ async def test_a_crashed_worker_loses_its_lease(server: Server, tokens: dict[str
         assert await error_code(bit, "complete_task", result=RESULT, **held) == "invalid_state"
         with pytest.raises(ToolError):
             await bit.call_tool("complete_task", {"result": RESULT, **held})
+
+
+async def test_rate_limit_counts_malformed_calls(tmp_path: Path) -> None:
+    server = Server(tmp_path, requests_per_minute="3")
+    server.cli("agent", "add", "byte")
+    token = server.cli("token", "issue", "byte")
+    server.start()
+    try:
+        async with server.client(token) as byte:
+            for _ in range(3):
+                assert await error_code(byte, "get_task", wrong="x") == "invalid_argument"
+            assert await error_code(byte, "list_agents") == "rate_limited"
+    finally:
+        server.stop()
+
+
+async def test_malformed_requests_do_not_leak_content_into_logs(
+    server: Server, tokens: dict[str, str]
+) -> None:
+    headers = {
+        "accept": "application/json, text/event-stream",
+        "authorization": f"Bearer {tokens['byte']}",
+    }
+    secret = "private-body-marker"
+    bodies: list[str] = [
+        f'{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":1,"x":"{secret}"}}}}',
+        f'{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":"{secret}"}}',
+        f'{{"jsonrpc":"2.0","method":"notifications/nonsense","params":{{"x":"{secret}"}}}}',
+        f'{{"jsonrpc":"2.0","id":3,"result":"{secret}"}}',
+        f"not json {secret}",
+    ]
+    async with httpx2.AsyncClient() as http:
+        for body in bodies:
+            response = await http.post(
+                f"{server.url}/mcp",
+                content=body,
+                headers={**headers, "content-type": "application/json"},
+            )
+            assert response.status_code < 500
+        oversized = await http.post(
+            f"{server.url}/mcp",
+            content="x" * 300_000,
+            headers={**headers, "content-type": "application/json"},
+        )
+    assert oversized.status_code == 413
+    assert secret not in server.log.read_text()

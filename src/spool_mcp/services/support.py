@@ -8,7 +8,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Mapping
 from datetime import timedelta
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel
 
@@ -113,21 +113,16 @@ class RateLimiter:
         self._lock = threading.Lock()
         self._timer = timer
 
-    def check(self, agent_id: str, *, write: bool) -> None:
-        kinds = ("request", "write") if write else ("request",)
+    def check(self, agent_id: str, kind: Literal["request", "write"]) -> None:
         with self._lock:
             now = self._timer()
-            windows = []
-            for kind in kinds:
-                window = self._hits.setdefault((agent_id, kind), deque())
-                while window and window[0] <= now - 60:
-                    window.popleft()
-                if len(window) >= self._limits[kind]:
-                    raise SpoolError(
-                        ErrorCode.RATE_LIMITED,
-                        f"Too many {kind}s; slow down",
-                        retry_after_seconds=int(window[0] + 60 - now) + 1,
-                    )
-                windows.append(window)
-            for window in windows:
-                window.append(now)
+            window = self._hits.setdefault((agent_id, kind), deque())
+            while window and window[0] <= now - 60:
+                window.popleft()
+            if len(window) >= self._limits[kind]:
+                raise SpoolError(
+                    ErrorCode.RATE_LIMITED,
+                    f"Too many {kind}s; slow down",
+                    retry_after_seconds=int(window[0] + 60 - now) + 1,
+                )
+            window.append(now)
