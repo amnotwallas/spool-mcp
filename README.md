@@ -82,7 +82,7 @@ over MCP.
 | --- | --- |
 | `spool agent add ID [--name] [--capability] [--scope]` | Register an agent (all scopes by default) |
 | `spool agent list \| disable \| enable \| pause \| resume` | Manage agents; `pause` refuses new tasks |
-| `spool grant FROM TO [--message] [--delegate] [--both-ways] [--revoke]` | Permissions. Nothing is allowed by default; no flag means both |
+| `spool grant FROM TO [--message] [--delegate] [--both-ways] [--revoke]` | Set what FROM may do to TO, replacing the earlier grant. No flag means both; nothing is allowed by default |
 | `spool token issue ID [--days N]`, `token revoke ID` | Local development credentials |
 | `spool oauth bind ID --subject S (--client-id C \| --any-client)`, `oauth unbind ID` | Map OAuth identities |
 | `spool metrics`, `spool audit [--limit N]` | Counts, failures and the audit trail (no message content) |
