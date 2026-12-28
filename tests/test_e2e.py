@@ -84,7 +84,7 @@ async def test_two_agents_collaborate_across_restarts(
             task_id=task["id"],
         )
 
-    server.stop()
+    server.kill()
     server.start()
 
     # A new client process has no state but its credential.

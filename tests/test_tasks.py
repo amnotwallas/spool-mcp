@@ -223,3 +223,16 @@ def test_state_survives_a_new_process(spool: Spool, clock: FakeClock) -> None:
 
     reopened.tasks.update("bit", task_id=task.id, lease_token=lease)
     assert status(reopened, task.id) is TaskStatus.IN_PROGRESS
+
+
+def test_task_listing_is_paginated_and_filtered(spool: Spool) -> None:
+    ids = [create(spool, title=f"task {n}").id for n in range(3)]
+    claim(spool)
+
+    first = spool.tasks.list("byte", role="created", limit=2)
+    rest = spool.tasks.list("byte", role="created", limit=2, cursor=first.next_cursor)
+
+    assert [t.id for t in [*first.tasks, *rest.tasks]] == ids[::-1]
+    assert rest.next_cursor is None
+    assert spool.tasks.list("byte", role="assigned").tasks == []
+    assert [t.id for t in spool.tasks.list("bit", status=TaskStatus.CLAIMED).tasks] == ids[:1]

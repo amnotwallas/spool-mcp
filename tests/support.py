@@ -63,6 +63,13 @@ class Server:
             self.process.wait(timeout=20)
             self.process = None
 
+    def kill(self) -> None:
+        """Stop without any chance to clean up, as in a crash."""
+        if self.process is not None:
+            self.process.kill()
+            self.process.wait(timeout=20)
+            self.process = None
+
     def client(self, token: str, **options: Any) -> Client[Any]:
         return Client(f"{self.url}/mcp", auth=token, **options)
 
